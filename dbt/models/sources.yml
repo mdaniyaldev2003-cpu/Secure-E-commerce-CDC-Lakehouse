@@ -1,0 +1,12 @@
+version: 2
+sources:
+  - name: ecommerce_raw
+    database: AwsDataCatalog
+    schema: secure_ecommerce_raw
+    tables:
+      - name: orders
+      - name: order_items
+      - name: payments
+      - name: products
+      - name: customers
+      - name: product_category_translation

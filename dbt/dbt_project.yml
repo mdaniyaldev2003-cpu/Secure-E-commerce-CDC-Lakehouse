@@ -1,0 +1,13 @@
+name: secure_ecommerce_analytics
+version: "1.0.0"
+config-version: 2
+profile: secure_ecommerce_analytics
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+models:
+  secure_ecommerce_analytics:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table

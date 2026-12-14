@@ -1,0 +1,14 @@
+secure_ecommerce_analytics:
+  target: dev
+  outputs:
+    dev:
+      type: athena
+      database: AwsDataCatalog
+      schema: secure_ecommerce_analytics
+      region_name: "{{ env_var('AWS_REGION', 'ap-southeast-2') }}"
+      s3_staging_dir: "{{ env_var('ATHENA_S3_STAGING_DIR') }}"
+      work_group: "{{ env_var('ATHENA_WORKGROUP', 'primary') }}"
+      aws_profile_name: "{{ env_var('AWS_PROFILE', 'default') }}"
+      threads: 2
+      num_retries: 2
+      poll_interval: 5

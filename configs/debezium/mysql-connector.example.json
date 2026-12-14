@@ -1,0 +1,24 @@
+{
+  "name": "ecommerce-mysql-connector",
+  "config": {
+    "connector.class": "io.debezium.connector.mysql.MySqlConnector",
+    "tasks.max": "1",
+    "database.hostname": "mysql",
+    "database.port": "3306",
+    "database.user": "REPLACED_BY_REGISTER_SCRIPT",
+    "database.password": "REPLACED_BY_REGISTER_SCRIPT",
+    "database.server.id": "5401",
+    "topic.prefix": "ecommerce",
+    "database.include.list": "ecommerce",
+    "table.include.list": "ecommerce.customers,ecommerce.orders,ecommerce.order_items,ecommerce.payments,ecommerce.reviews,ecommerce.products,ecommerce.sellers,ecommerce.product_category_translation,ecommerce.geolocation,ecommerce.cdc_demo_events",
+    "snapshot.mode": "no_data",
+    "schema.history.internal.kafka.bootstrap.servers": "kafka:19092",
+    "schema.history.internal.kafka.topic": "schema-changes.ecommerce",
+    "schema.history.internal.store.only.captured.tables.ddl": "false",
+    "include.schema.changes": "false",
+    "tombstones.on.delete": "false",
+    "decimal.handling.mode": "string",
+    "time.precision.mode": "connect",
+    "heartbeat.interval.ms": "10000"
+  }
+}
