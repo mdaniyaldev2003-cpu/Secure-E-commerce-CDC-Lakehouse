@@ -1,8 +1,8 @@
 version: 2
 sources:
-  - name: ecommerce_raw
-    database: AwsDataCatalog
-    schema: secure_ecommerce_raw
+  - name: ecommerce_silver
+    database: awsdatacatalog
+    schema: secure_ecommerce_analytics
     tables:
       - name: orders
       - name: order_items

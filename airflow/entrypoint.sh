@@ -15,4 +15,5 @@ if ! airflow users list --output json | grep -q '"username": "admin"'; then
 fi
 
 airflow scheduler &
+rm -f "${AIRFLOW_HOME:-/opt/airflow}/airflow-webserver.pid"
 exec airflow webserver

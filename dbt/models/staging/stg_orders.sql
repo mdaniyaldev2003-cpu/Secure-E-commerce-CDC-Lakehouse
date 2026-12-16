@@ -6,5 +6,5 @@ select
     cast(order_approved_at as timestamp) as order_approved_at,
     cast(order_delivered_customer_date as timestamp) as order_delivered_customer_date,
     cast(order_estimated_delivery_date as timestamp) as order_estimated_delivery_date
-from {{ source('ecommerce_raw', 'orders') }}
+from {{ source('ecommerce_silver', 'orders') }}
 where order_id is not null

@@ -1,46 +1,63 @@
-"""Read Debezium Kafka topics and append raw envelopes to Delta Bronze."""
-from __future__ import annotations
-
 import os
-from pathlib import Path
-from pyspark.sql import functions as F
-from src.streaming.spark_session import create_spark
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import (
+    col, current_timestamp, get_json_object
+)
 
+KAFKA_BOOTSTRAP = "kafka:19092"
+TOPIC_PATTERN = r"ecommerce\.ecommerce\..*"
 
-def main():
-    root = Path(os.getenv("DELTA_ROOT", "/opt/project/storage"))
-    bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:19092")
-    pattern = os.getenv("KAFKA_TOPIC_PATTERN", r"ecommerce\.ecommerce\..*")
-    target = str(root / "bronze" / "cdc_events")
-    checkpoint = str(root / "checkpoints" / "kafka_to_bronze")
+BRONZE_PATH = "/opt/project/storage/bronze/cdc_events_v2"
+CHECKPOINT_PATH = "/opt/project/storage/bronze/checkpoints/cdc_events_v2"
 
-    spark = create_spark("debezium-kafka-to-delta-bronze")
-    try:
-        raw = (spark.readStream.format("kafka")
-               .option("kafka.bootstrap.servers", bootstrap)
-               .option("subscribePattern", pattern)
-               .option("startingOffsets", "latest")
-               .option("maxOffsetsPerTrigger", "1000")
-               .option("failOnDataLoss", "false")
-               .load())
+spark = (
+    SparkSession.builder
+    .appName("SecureEcommerce-Kafka-to-Bronze")
+    .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+    .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+    .getOrCreate()
+)
 
-        events = raw.select(
-            F.col("key").cast("string").alias("message_key"),
-            F.col("value").cast("string").alias("payload"),
-            F.col("topic"), F.col("partition"), F.col("offset"),
-            F.col("timestamp").alias("kafka_timestamp"),
-            F.current_timestamp().alias("ingested_at"),
-        ).where(F.col("payload").isNotNull())
+spark.sparkContext.setLogLevel("WARN")
 
-        query = (events.writeStream.format("delta")
-                 .outputMode("append")
-                 .option("checkpointLocation", checkpoint)
-                 .start(target))
-        print(f"Streaming Kafka topics matching {pattern} into {target}")
-        query.awaitTermination()
-    finally:
-        spark.stop()
+kafka_stream = (
+    spark.readStream
+    .format("kafka")
+    .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP)
+    .option("subscribePattern", TOPIC_PATTERN)
+    .option("startingOffsets", "earliest")
+    .option("maxOffsetsPerTrigger", "1000")
+    .option("failOnDataLoss", "false")
+    .load()
+)
 
+raw_events = kafka_stream.select(
+    col("topic"),
+    col("partition"),
+    col("offset"),
+    col("timestamp").alias("kafka_timestamp"),
+    col("value").cast("string").alias("raw_event")
+)
 
-if __name__ == "__main__":
-    main()
+bronze_events = (
+    raw_events
+    .withColumn("operation", get_json_object("raw_event", "$.payload.op"))
+    .withColumn("database_name", get_json_object("raw_event", "$.payload.source.db"))
+    .withColumn("table_name", get_json_object("raw_event", "$.payload.source.table"))
+    .withColumn("before_data", get_json_object("raw_event", "$.payload.before"))
+    .withColumn("after_data", get_json_object("raw_event", "$.payload.after"))
+    .withColumn("ingested_at", current_timestamp())
+)
+
+query = (
+    bronze_events.writeStream
+    .format("delta")
+    .outputMode("append")
+    .option("checkpointLocation", CHECKPOINT_PATH)
+    .option("path", BRONZE_PATH)
+    .trigger(processingTime="10 seconds")
+    .start()
+)
+
+print("Kafka to Delta Bronze streaming started.")
+query.awaitTermination()

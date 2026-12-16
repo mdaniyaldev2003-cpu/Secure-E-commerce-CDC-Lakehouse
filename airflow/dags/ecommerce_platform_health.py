@@ -42,16 +42,25 @@ def check_debezium_connector():
 
 
 def check_gold_delta_outputs():
+    gold_root = "/opt/project/storage/gold"
+
     required = [
-        "/opt/project/storage/gold/fact_order_items/_delta_log",
-        "/opt/project/storage/gold/dim_customers/_delta_log",
-        "/opt/project/storage/gold/dim_products/_delta_log",
+        "order_facts",
+        "monthly_sales",
+        "category_sales",
+        "seller_performance",
+        "payment_method_summary",
     ]
-    missing = [path for path in required if not os.path.isdir(path)]
+
+    missing = [
+        table for table in required
+        if not os.path.isdir(os.path.join(gold_root, table, "_delta_log"))
+    ]
+
     if missing:
         raise FileNotFoundError(f"Gold Delta outputs missing: {missing}")
-    print("Gold Delta output directories exist.")
 
+    print(f"All {len(required)} Gold Delta tables verified: {required}")
 
 with DAG(
     dag_id="ecommerce_platform_health",

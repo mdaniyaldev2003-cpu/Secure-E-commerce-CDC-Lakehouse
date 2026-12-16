@@ -125,13 +125,22 @@ services:
       KAFKA_TOPIC_PATTERN: 'ecommerce\.ecommerce\..*'
       DELTA_ROOT: /opt/project/storage
       SPARK_LOCAL_IP: 127.0.0.1
-      PYTHONPATH: /opt/project
-      AWS_REGION: ${AWS_REGION:-ap-southeast-2}
-      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-}
+      PYTHONPATH: /opt/project/src:/opt/project:/opt/spark/python:/opt/spark/python/lib/pyspark.zip:/opt/spark/python/lib/py4j-0.10.9.7-src.zip
+      AWS_PROFILE: real-ecommerce
+      AWS_REGION: ap-southeast-2
+      AWS_DEFAULT_REGION: ap-southeast-2
+      AWS_SHARED_CREDENTIALS_FILE: /root/.aws/credentials
+      AWS_CONFIG_FILE: /root/.aws/config
+      S3_BUCKET_NAME: dani-ecommerce-lakehouse-c4a074b496084920
+      PII_HASH_SALT: ${PII_HASH_SALT:?Set PII_HASH_SALT in .env}
     volumes:
       - ./src:/opt/project/src:ro
       - ./storage:/opt/project/storage
       - ./configs:/opt/project/configs:ro
+      - type: bind
+        source: ${USERPROFILE}/.aws
+        target: /root/.aws
+        read_only: true
     mem_limit: 2g
     cpus: 2.0
     command: ["bash", "-lc", "sleep infinity"]
@@ -151,10 +160,14 @@ services:
       debezium-connect:
         condition: service_started
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8082:8080"
     environment:
       AIRFLOW__CORE__EXECUTOR: SequentialExecutor
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__WEBSERVER__WORKERS: "1"
+      AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT: "300"
+      AIRFLOW__WEBSERVER__WEB_SERVER_WORKER_TIMEOUT: "180"
+      AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
       AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"

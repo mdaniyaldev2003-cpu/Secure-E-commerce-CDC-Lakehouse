@@ -5,5 +5,5 @@ select
     seller_id,
     cast(price as decimal(12,2)) as price,
     cast(freight_value as decimal(12,2)) as freight_value
-from {{ source('ecommerce_raw', 'order_items') }}
+from {{ source('ecommerce_silver', 'order_items') }}
 where order_id is not null and order_item_id is not null
