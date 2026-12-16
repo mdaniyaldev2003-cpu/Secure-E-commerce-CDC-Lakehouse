@@ -1,234 +1,203 @@
-﻿# Secure E-commerce CDC Lakehouse
+# Secure E-commerce CDC Lakehouse
 
-[![Python CI](https://github.com/mdaniyaldev2003-cpu/Secure-E-commerce-CDC-Lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/mdaniyaldev2003-cpu/Secure-E-commerce-CDC-Lakehouse/actions)
+An end-to-end data engineering project built around the Olist e-commerce dataset. It combines historical batch ingestion and analytics with a separate change-data-capture (CDC) path using MySQL binlogs, Debezium, Kafka, Spark Structured Streaming, and an AWS S3-based Delta Lake. The project also demonstrates medallion-style data modeling, dbt transformations, data-quality checks, PII protection, and Airflow-based pipeline monitoring.
 
-An end-to-end Data Engineering project that combines historical batch ingestion and real-time Change Data Capture (CDC) with privacy-aware processing, a Delta Lake medallion architecture, and AWS analytics.
-
-## Overview
-
-The project uses the Olist Brazilian E-Commerce dataset as its historical source and MySQL 8.4 as its operational database. Python ingestion scripts load historical records into relational tables. Debezium captures subsequent MySQL binlog changes and publishes them to Apache Kafka. Apache Spark processes historical and streaming data in Delta Lake Bronze, Silver, and Gold layers. Amazon S3 provides data lake storage, AWS Glue maintains catalog metadata, and Amazon Athena provides SQL access. dbt manages analytical SQL models and tests, while Apache Airflow provides pipeline health checks and monitoring.
+> **Project scope:** This is a locally operated portfolio/lab implementation using a public historical dataset and synthetic CDC test events. It is not a production e-commerce platform. Historical analytics and live CDC are separate paths and are validated separately below.
 
 ## Architecture
 
 ```mermaid
 flowchart TB
-    subgraph Batch[Historical batch pipeline]
-        A[Olist CSV dataset] --> B[Python ingestion]
+    subgraph HIST[Historical batch analytics]
+        A[Olist CSV files] --> B[Python chunked ingestion]
         B --> C[(MySQL 8.4)]
-        C --> D[Spark historical processing]
-        D --> E[Bronze Delta]
-        E --> F[Silver Delta and PII protection]
-        F --> G[Gold analytics]
+        C --> D[Spark batch transformations]
+        D --> E[Delta Bronze]
+        E --> F[Delta Silver]
+        F --> G[Delta Gold marts]
+        G --> H[Amazon S3]
+        H --> I[AWS Glue Data Catalog]
+        I --> J[Amazon Athena]
+        J --> K[dbt-athena models and tests]
     end
-
-    subgraph Streaming[Live CDC pipeline]
-        C --> H[MySQL ROW binlog]
-        H --> I[Debezium Connect]
-        I --> J[Apache Kafka]
-        J --> K[Spark Structured Streaming]
-        K --> L[S3 Live Bronze Delta]
-        L --> M[PII protection and event deduplication]
-        M --> N[S3 Live Silver Delta]
+    subgraph LIVE[Live CDC demonstration]
+        C -->|MySQL binlog| L[Debezium MySQL connector]
+        L --> M[Apache Kafka]
+        M --> N[Spark Structured Streaming]
+        N --> O[S3 live Bronze Delta]
+        O --> P[PII protection and deduplication]
+        P --> Q[S3 live Silver Delta]
     end
-
-    subgraph Analytics[AWS analytics]
-        G --> O[Amazon S3]
-        N --> O
-        O --> P[AWS Glue Data Catalog]
-        P --> Q[Amazon Athena]
-        Q --> R[dbt models and tests]
-    end
-
-    S[Apache Airflow] -. health checks and monitoring .-> C
-    S -.-> I
-    S -.-> K
-    S -.-> G
+    R[Apache Airflow] -.-> S[Batch quality and platform checks]
+    R -.-> T[CDC health monitoring]
+    S -.-> C
+    T -.-> L
 ```
 
-## Key Implementations
+## Technology stack
 
-### Historical ingestion and lakehouse
+| Area | Technologies | Responsibility |
+|---|---|---|
+| Source data | Olist public e-commerce CSV dataset | Historical orders, customers, sellers, products, payments, reviews, and geolocation |
+| Ingestion | Python, MySQL 8.4 | Chunked loading into relational source tables |
+| CDC | MySQL binlog, Debezium 3.5.2.Final, Kafka 4.1.2 | Captures and transports row-level changes |
+| Processing | Apache Spark 3.5.10, PySpark, Delta Lake | Historical transformations and live Bronze/Silver processing |
+| Data lake | Amazon S3 | Stores historical and live Delta datasets |
+| Catalog and SQL | AWS Glue Data Catalog, Amazon Athena | Catalogs and queries S3 datasets |
+| Analytics engineering | dbt Core, dbt-athena | Builds analytical models and runs data tests |
+| Orchestration and monitoring | Apache Airflow 2.11.1, LocalExecutor | Batch checks, data-quality checks, and platform/CDC monitoring |
+| Runtime and tools | Docker Compose, Python, GitHub Actions | Local service runtime, development, and CI checks |
 
-- Loaded more than 1.28 million Olist source records into nine MySQL tables.
-- Processed 1,000,163 geolocation input rows and retained 738,332 unique records using SHA-256 row hashing.
-- Built historical Bronze, Silver, and Gold Delta datasets.
-- Implemented selected data-quality checks and PII transformations in the Silver layer.
-- Created five Gold analytics datasets: `order_facts`, `monthly_sales`, `category_sales`, `seller_performance`, and `payment_method_summary`.
-- Historical Gold validation completed 14 of 14 checks successfully.
+## Data layers
 
-### Real-time CDC and streaming
+### Historical datasets
 
-- Configured MySQL ROW-based binary logging and a dedicated Debezium replication user.
-- Configured Debezium Connect 3.5.2.Final and Apache Kafka 4.1.2.
-- Captured and verified synthetic INSERT, UPDATE, and DELETE events in Kafka.
-- Implemented Spark Structured Streaming for Kafka-to-S3 Bronze and Bronze-to-Silver processing.
-- Created separate S3 checkpoints for the Bronze and Silver streaming queries.
-- Verified S3A read, temporary write, read-back, and delete operations.
-- Created live S3 Bronze and Silver Delta outputs.
+The historical processing path follows a Bronze/Silver/Gold pattern:
 
-### Privacy protection
+- **Bronze:** source-aligned Delta data loaded from the MySQL tables.
+- **Silver:** cleaned and standardized datasets, including deduplication and typed fields.
+- **Gold:** analytics-ready fact and aggregate tables.
 
-The custom Python privacy module includes:
+The validated Gold tables include:
 
-- HMAC-SHA256 protection for selected customer and seller identifiers.
-- Postal-code prefix masking.
-- Geolocation coordinate rounding.
-- Pattern-based email, CPF, and phone-number redaction in selected review text fields.
+| Gold table | Validated row count |
+|---|---:|
+| `order_facts` | 99,441 |
+| `monthly_sales` | 25 |
+| `category_sales` | 74 |
+| `seller_performance` | 3,095 |
+| `payment_method_summary` | 5 |
 
-The PII hash salt is supplied through local environment configuration. Raw Bronze data may contain source values and should have restricted access. These controls are selected-field transformations, not a certification of regulatory compliance.
+### Live CDC datasets
 
-### AWS analytics and dbt
-
-- Stored historical Bronze, Silver, and Gold datasets in Amazon S3.
-- Registered analytical tables in AWS Glue Data Catalog and queried historical datasets through Athena.
-- Built six dbt models across staging, intermediate, and mart layers.
-- Completed a dbt run with six successful models and five passing data tests.
-
-### Airflow monitoring
-
-Four DAGs are included:
-
-- `ecommerce_platform_health`
-- `lakehouse_quality_dag`
-- `olist_initial_load_dag`
-- `live_cdc_monitor_dag`
-
-They provide MySQL source checks, Debezium connector validation, historical Delta and Gold checks, and live Spark process/log monitoring. All four DAGs have been manually tested successfully. The live Spark application is started separately; the monitoring DAG checks its status rather than independently launching or supervising the streaming process.
-
-## Technology Stack
-
-| Area | Technologies |
-|---|---|
-| Programming | Python, SQL, Bash, PowerShell |
-| Database | MySQL 8.4 |
-| CDC | Debezium Connect 3.5.2.Final |
-| Messaging | Apache Kafka 4.1.2 |
-| Processing | Apache Spark 3.5.10, PySpark, Structured Streaming |
-| Lakehouse | Delta Lake |
-| Cloud | Amazon S3, AWS Glue, Amazon Athena, IAM, AWS CLI |
-| Transformation | dbt Core, dbt-athena |
-| Orchestration and monitoring | Apache Airflow 2.11.1 |
-| Development and CI | Docker, Docker Compose, Git, GitHub Actions, Pytest |
-
-## Validation Summary
-
-| Validation | Result |
-|---|---|
-| Historical MySQL ingestion | Verified |
-| Geolocation deduplication | Verified |
-| Historical Gold checks | 14/14 passed |
-| Debezium connector and task | RUNNING when checked |
-| CDC INSERT / UPDATE / DELETE | Observed in Kafka |
-| S3A connectivity | Read, write, read-back, and delete passed |
-| Live S3 Bronze | Delta output created |
-| Live S3 Silver | Delta output created |
-| PII Python worker test | Passed |
-| dbt models | 6 successful |
-| dbt data tests | 5 passed |
-| Airflow DAGs | 4 manually tested successfully |
-| Python unit tests | 4 passed, 1 skipped |
-| GitHub Actions Python CI | Passed in the latest verified run |
-
-## Repository Structure
+Live CDC output is stored separately from the historical data:
 
 ```text
-Secure-E-commerce-CDC-Lakehouse/
-â”œâ”€â”€ .github/workflows/       # GitHub Actions CI
-â”œâ”€â”€ airflow/dags/            # Airflow health and validation DAGs
-â”œâ”€â”€ configs/                 # MySQL and project configuration
-â”œâ”€â”€ data/olist/              # Local Olist CSV files (not committed)
-â”œâ”€â”€ dbt/                     # Athena sources, staging, intermediate, and marts
-â”œâ”€â”€ docker/                  # Docker and MySQL initialization
-â”œâ”€â”€ docs/                    # Project documentation
-â”œâ”€â”€ scripts/                 # Utility and test scripts
-â”œâ”€â”€ src/
-â”‚   â”œâ”€â”€ gold/                # Gold analytics and validation
-â”‚   â”œâ”€â”€ ingestion/           # Historical ingestion
-â”‚   â”œâ”€â”€ pii/                 # Privacy protection
-â”‚   â””â”€â”€ streaming/            # Kafka and Spark streaming jobs
-â”œâ”€â”€ storage/                 # Local Delta data and logs (not committed)
-â”œâ”€â”€ tests/                   # Python unit tests
-â”œâ”€â”€ docker-compose.yml
-â”œâ”€â”€ Dockerfile.spark
-â”œâ”€â”€ Dockerfile.airflow
-â”œâ”€â”€ pytest.ini
-â””â”€â”€ README.md
+s3://<your-bucket>/secure-ecommerce/live/bronze/cdc_events/
+s3://<your-bucket>/secure-ecommerce/live/silver/cdc_events/
+s3://<your-bucket>/secure-ecommerce/live/checkpoints/
 ```
 
-## Local Setup
+The Spark streaming application writes Kafka events to the live Bronze Delta path, then applies the PII transformation and writes the Silver path. Checkpoints are stored in S3 so the streaming queries can resume from their committed progress. Do not delete the checkpoint folders while the stream is expected to resume from its previous offsets.
 
-### Prerequisites
+## Implemented processing
 
-- Windows 11 with Docker Desktop and WSL2
-- Python 3.12 or later
-- AWS CLI configured with an IAM profile that has the required project permissions
-- Olist CSV files downloaded separately
+### Historical ingestion and analytics
 
-### 1. Configure environment
+1. Python loads the Olist CSV source data into nine MySQL tables using chunked ingestion.
+2. Spark reads the relational data and builds historical Bronze, Silver, and Gold Delta datasets.
+3. Historical Delta data is uploaded to S3 and registered in AWS Glue.
+4. Athena queries the registered datasets.
+5. dbt-athena builds the analytics models and executes configured data tests.
 
-Copy `.env.example` to `.env` and configure the required MySQL credentials, application credentials, AWS settings, and PII hash salt. Do not commit `.env` or AWS credentials.
+### Live CDC path
 
-### 2. Add the Olist dataset
+1. MySQL row-based binary logging provides the change stream.
+2. Debezium's MySQL connector captures database changes and publishes them to Kafka topics.
+3. Spark Structured Streaming consumes Kafka records and appends them to the live Bronze Delta path.
+4. A second streaming query reads the Bronze output, applies PII transformations, and writes live Silver Delta records.
 
-Place the required Olist CSV files in `data/olist/`. The dataset is not included in this repository.
+The CDC smoke test used a dedicated test table and exercised **INSERT, UPDATE, and DELETE** operations. The corresponding create (`c`), update (`u`), and delete (`d`) events were observed in Kafka. S3 live Bronze and Silver Delta output files were also observed. A live Silver Athena row-count result is not claimed as a completed validation in this README.
 
-### 3. Start Docker services
+## PII protection
 
-Start the base services:
+The live Silver transformation includes the following protections:
+
+- Customer and seller identifiers are pseudonymized using HMAC-SHA256 with a secret salt supplied through the runtime environment.
+- Postal codes are partially masked.
+- Latitude and longitude values are rounded to reduce location precision.
+- Review text is scanned for email, CPF, and phone-like patterns and matching values are redacted.
+
+The HMAC salt and all credentials must remain outside source control. HMAC pseudonymization is not the same as irreversible anonymization; access to the salt must be restricted.
+
+## Airflow workflows
+
+The repository contains four DAGs:
+
+| DAG | Purpose |
+|---|---|
+| `ecommerce_platform_health` | Checks the health of the local data platform |
+| `lakehouse_quality_dag` | Runs historical lakehouse/data-quality verification |
+| `olist_initial_load_dag` | Handles or validates the initial Olist loading workflow |
+| `live_cdc_monitor_dag` | Monitors the live CDC process and its health indicators |
+
+**Orchestration boundary:** The long-running Spark CDC application is started separately from Airflow in the current setup. The monitoring DAG checks the running process/log state; it should not be described as automatically launching and managing the streaming application end to end.
+
+## Validation evidence
+
+The following results were observed during local project validation:
+
+| Validation | Result |
+|---|---:|
+| Olist source rows loaded across nine MySQL tables | 1,288,277 |
+| Geolocation input records | 1,000,163 |
+| Unique geolocation records after deduplication | 738,332 |
+| Gold data-quality checks | 14/14 passed |
+| `order_facts` queried through Athena | 99,441 rows |
+| dbt models built | 6 successful |
+| dbt tests | 5 passed |
+| Airflow DAGs manually tested | 4 successful |
+| Local Python unit tests | 4 passed, 1 skipped |
+| CDC Kafka operations observed | INSERT, UPDATE, DELETE |
+| Live Delta output | Bronze and Silver paths created in S3 |
+
+These are project test results from the stated local validation runs, not production SLAs or benchmark claims. Historical Athena results are verified; live Silver Athena aggregate counts are intentionally not represented as verified here.
+
+## Local services and project controls
+
+The repository includes Windows start/stop scripts and a local monitoring dashboard. The expected local interfaces are:
+
+| Service | Local URL |
+|---|---|
+| Project monitoring dashboard | http://localhost:8501 |
+| Apache Airflow | http://localhost:8082 |
+| dbt documentation site | http://localhost:8081 |
+| Debezium REST API | http://localhost:8083 |
+
+Use the repository's `START_PROJECT.bat` and `STOP_PROJECT.bat` after configuring the local environment. The stop script should stop application services without deleting Docker volumes or S3 data. Avoid `docker compose down -v` unless intentionally resetting disposable local metadata volumes.
+
+## AWS configuration
+
+The project was validated with AWS region `ap-southeast-2` and a named AWS CLI profile. Configure your own profile and bucket; do not copy another user's bucket name or credentials.
 
 ```powershell
-docker compose --env-file .env up -d
+aws configure --profile real-ecommerce
+aws sts get-caller-identity --profile real-ecommerce
 ```
 
-Start Spark:
+Set the repository's required values in your local environment file or Docker Compose environment, including the AWS profile/region, S3 bucket name, Glue database, Athena databases, and query-results prefix. The exact variable defaults are defined in the Compose configuration and project settings files.
 
-```powershell
-docker compose --profile lakehouse --env-file .env up -d --build spark
-```
+The IAM identity needs only the S3, Glue, and Athena permissions required by the operations you run. Never commit `.env`, AWS credential files, access keys, secret salts, or account-specific policy files.
 
-Start Airflow:
+## Reproducing the environment
 
-```powershell
-docker compose --profile orchestration --env-file .env up -d --build airflow
-```
+1. Install Docker Desktop with WSL2 integration and ensure sufficient memory is assigned to Docker.
+2. Install and configure the AWS CLI; create a local named profile and verify it with `aws sts get-caller-identity`.
+3. Create a private local environment file using the variable names expected by the repository's Docker Compose configuration.
+4. Confirm that the S3 bucket exists in the configured region and that the AWS identity has access to S3, Glue, and Athena.
+5. Start the stack using the repository's Windows start script or the Docker Compose configuration.
+6. Verify container health, Airflow DAG status, and the local dashboard before starting the CDC test.
+7. Run the historical validation and CDC smoke test separately; use the validation table above as the expected historical baseline.
 
-### 4. Run Python unit tests
+For the exact local commands and service names, use the current `docker-compose.yml`, Dockerfiles, and scripts in this repository as the source of truth. Do not assume that a service name or port from another machine's setup is identical.
 
-```powershell
-python -m pip install -r requirements.txt
-python -m pytest -q tests/unit
-```
+## Security and operational notes
 
-For full historical ingestion, Debezium registration, AWS profile setup, and dbt configuration, follow the project-specific scripts and configuration files in this repository.
+- Keep AWS credentials, `.env` files, API keys, and the PII HMAC salt out of Git.
+- Use least-privilege IAM permissions; avoid broad administrator policies for routine pipeline execution.
+- Treat the public Olist data as historical sample data, and treat synthetic CDC events as test traffic.
+- Preserve S3 streaming checkpoints when resuming a live stream.
+- Do not delete Docker volumes or S3 objects as part of a normal stop operation.
+- This project is a learning/portfolio implementation and has not been assessed for production availability, disaster recovery, or regulatory compliance.
 
-## Project Dashboard
+## Future improvements
 
-The local monitoring dashboard provides service health, streaming status, S3 storage checks, and links to Airflow and dbt documentation.
+- Register and query live Silver CDC output in Athena, then publish a repeatable live-data validation result.
+- Add automated integration tests for Debezium, Kafka, Spark, S3, and Glue/Athena boundaries.
+- Add CI checks for linting, unit tests, configuration validation, and reproducible documentation commands.
+- Add infrastructure-as-code and least-privilege IAM policy examples after they are implemented and tested.
+- Expand operational metrics for stream lag, event throughput, retry counts, and checkpoint recovery.
 
-Start it using START_PROJECT.bat.
+## Author
 
-## Local Interfaces
-
-- Airflow UI: http://localhost:8082
-- Debezium Connect REST API: http://localhost:8083
-- dbt Docs (when its local server is running): http://localhost:8081
-
-## Security Notes
-
-- Never commit `.env`, AWS credentials, or the PII hash salt.
-- Do not commit downloaded source datasets or generated Delta data.
-- Restrict access to raw Bronze data because it can contain original source values.
-- Live CDC test records are synthetic.
-- Apply least-privilege IAM permissions and appropriate S3 bucket policies.
-
-## Future Improvements
-
-- Provision AWS resources using Terraform.
-- Add measured end-to-end latency and throughput benchmarks.
-- Expand automated integration tests across MySQL, Kafka, Spark, S3, and Athena.
-- Improve automated deployment, stream recovery, and operational alerting.
-
-## Dataset Attribution
-
-Historical source: [Olist Brazilian E-Commerce Public Dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce).
-
+Muhammad Daniyal — [GitHub](https://github.com/mdaniyaldev2003-cpu)
